@@ -298,7 +298,7 @@ local function processReceipt(receipt: Receipt): Enum.ProductPurchaseDecision
 	inFlightCount += 1
 	local decision = NOT_YET
 
-	local ok, err = pcall(function()
+	local ok, err = pcall(function(): ...any
 		-- 1. Player's own profile is the source of truth if the game provides it.
 		if isAlreadyGranted then
 			local checkOk, already = pcall(isAlreadyGranted, player, receipt.PurchaseId)
@@ -370,7 +370,7 @@ function RazorMarket.Configure(config: Config)
 	isAlreadyGranted = config.IsAlreadyGranted or isAlreadyGranted
 	if config.Logger then
 		-- A throwing Logger must not escape into the pipeline (e.g. leave a receipt locked).
-		local custom = config.Logger
+		local custom: (string, string) -> ...any = config.Logger
 		logger = function(level, message)
 			local ok, err = pcall(custom, level, message)
 			if not ok then
@@ -415,7 +415,8 @@ function RazorMarket.HandleGamePass(passId: number, handler: PassHandler)
 end
 
 local function firePass(player: Player, passId: number)
-	for _, handler in passHandlers[passId] or {} do
+	local handlers: { PassHandler } = passHandlers[passId] or {}
+	for _, handler in handlers do
 		callHandler(`Game pass {passId}`, handler, player, passId)
 	end
 end
@@ -553,15 +554,15 @@ local function syncSubscription(player: Player, subscriptionId: string, handler:
 	if not entry then
 		return
 	end
-	local pending = entry.Pending
-	if handler and pending then
+	local existing = entry.Pending
+	if handler and existing then
 		-- A lookup is already in flight; its sync picks this handler up.
-		if pending.Handlers then
-			table.insert(pending.Handlers, handler)
+		if existing.Handlers then
+			table.insert(existing.Handlers, handler)
 		end
 		return
 	end
-	pending = { Handlers = if handler then { handler } else nil }
+	local pending: PendingSync = { Handlers = if handler then { handler } else nil }
 	entry.Pending = pending
 	local generation = entry.Generation
 	local function current(): boolean
@@ -577,7 +578,8 @@ local function syncSubscription(player: Player, subscriptionId: string, handler:
 		if status then
 			-- Handlers registered from here on start their own sync, so snapshot the list.
 			entry.Pending = nil
-			for _, h in table.clone(pending.Handlers or subscriptionHandlers[subscriptionId] or {}) do
+			local handlers: { SubscriptionHandler } = pending.Handlers or subscriptionHandlers[subscriptionId] or {}
+			for _, h in table.clone(handlers) do
 				-- Handlers may yield; a status that changed meanwhile is delivered by the newer sync.
 				if not current() then
 					return
@@ -611,7 +613,8 @@ end
 	subscriptions with handlers are re-synced so the handlers see the fresh status.
 ]=]
 function RazorMarket.InvalidateSubscription(player: Player, subscriptionId: string?)
-	for id, entry in subscriptionState[player.UserId] or {} do
+	local entries: { [string]: SubscriptionEntry } = subscriptionState[player.UserId] or {}
+	for id, entry in entries do
 		if subscriptionId == nil or id == subscriptionId then
 			entry.Status = nil
 			entry.Generation += 1

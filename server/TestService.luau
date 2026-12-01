@@ -7,9 +7,9 @@
 --
 -- Live suite (runs for each real player): exactly-once receipt checks against the REAL services.
 -- Requires DataStore API access (or set USE_LEDGER = false for pure local testing).
-HttpService = use "HttpService"
-ReplicatedStorage = use "ReplicatedStorage"
-RazorMarket = use "razormarket"
+local HttpService = use "HttpService"
+local ReplicatedStorage = use "ReplicatedStorage"
+local RazorMarket = use "razormarket"
 
 local TEST_PRODUCT = 3729815949 -- replace with a real developer product id
 local TEST_PASS = 2075908399 -- replace with a real game pass id
@@ -57,7 +57,7 @@ local function expectEqual(actual: any, expected: any, what: string)
 	end
 end
 
-local function expectError(fn: () -> (), fragment: string, what: string)
+local function expectError(fn: () -> ...any, fragment: string, what: string)
 	local ok, err = pcall(fn)
 	if ok then
 		error(`{what}: expected an error containing {describe(fragment)}`, 2)
@@ -118,9 +118,12 @@ end
 --   DefaultLogger            keep RazorMarket's own logger (output goes to the console, not Logs)
 --   Config                   extra RazorMarket.Configure fields
 local function newHarness(options: { [string]: any }?)
-	local opts = options or {}
+	local opts: { [string]: any } = options or {}
+	-- A fresh copy per harness. Passed by name so `chainlink check` keeps `use` untyped instead of
+	-- reporting require(PackageModule:Clone()) as an unresolvable path.
+	local copy = PackageModule:Clone()
 	local h: any = {
-		RM = use(PackageModule:Clone()),
+		RM = use(copy),
 		JobId = opts.JobId or "server-A",
 		Logs = {} :: { { Level: string, Message: string } },
 		LogHook = nil :: ((string, string) -> ())?,
@@ -403,9 +406,9 @@ end
 --------------------------------------------------------------------------------------------------
 
 type NewHarness = (options: { [string]: any }?) -> any
-local tests: { { Name: string, Run: (new: NewHarness) -> () } } = {}
+local tests: { { Name: string, Run: (new: NewHarness) -> ...any } } = {}
 
-local function test(name: string, run: (new: NewHarness) -> ())
+local function test(name: string, run: (new: NewHarness) -> ...any)
 	table.insert(tests, { Name = name, Run = run })
 end
 
@@ -1678,7 +1681,7 @@ function mod:init()
 end
 
 function mod:start()
-	local ok, err = pcall(runUnitSuite)
+	local ok, err = pcall(runUnitSuite :: () -> ...any)
 	if not ok then
 		warn(`{TAG} Unit suite crashed: {err}`)
 	end
