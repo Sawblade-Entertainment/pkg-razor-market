@@ -664,14 +664,20 @@ function RazorMarket.PromptSubscription(player: Player, subscriptionId: string)
 end
 
 local infoCache: { [string]: any } = {}
+--[=[
+	MarketplaceService:GetProductInfoAsync with retries and a cache. infoType defaults to Product.
+	Returns nil on failure (not cached). The cache keeps ONE answer per id and type for the whole
+	server, so PriceInRobux is not what a given player pays (regional pricing, Roblox Plus discount).
+	Show prices from a client script that calls GetProductInfoAsync itself.
+]=]
 function RazorMarket.GetProductInfo(id: number, infoType: Enum.InfoType?): any?
 	local t = infoType or Enum.InfoType.Product
 	local key = `{t.Name}_{id}`
 	if infoCache[key] ~= nil then
 		return infoCache[key]
 	end
-	local ok, info = retry(`GetProductInfo({id})`, function()
-		return MarketplaceService:GetProductInfo(id, t)
+	local ok, info = retry(`GetProductInfoAsync({id})`, function()
+		return MarketplaceService:GetProductInfoAsync(id, t)
 	end)
 	if ok then
 		infoCache[key] = info

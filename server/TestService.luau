@@ -13,6 +13,8 @@ RazorMarket = use "razormarket"
 
 local TEST_PRODUCT = 3729815949 -- replace with a real developer product id
 local TEST_PASS = 2075908399 -- replace with a real game pass id
+-- Any public catalog asset; this one is the example in Roblox's GetProductInfoAsync docs.
+local TEST_INFO_ASSET = 125378389
 local USE_LEDGER = true
 -- Print every RazorMarket log line captured by the unit suite, not only those of failing tests.
 local VERBOSE = false
@@ -208,10 +210,13 @@ local function newHarness(options: { [string]: any }?)
 			failIf("SubFailures", "GetUserSubscriptionStatusAsync")
 			return result
 		end,
-		GetProductInfo = function(_, id: number, infoType: Enum.InfoType)
+		GetProductInfoAsync = function(_, id: number, infoType: Enum.InfoType)
 			h.InfoCalls += 1
-			failIf("InfoFailures", "GetProductInfo")
+			failIf("InfoFailures", "GetProductInfoAsync")
 			return { Id = id, InfoType = infoType.Name }
+		end,
+		GetProductInfo = function()
+			error("GetProductInfo is deprecated; call GetProductInfoAsync (fake)")
 		end,
 		PromptProductPurchase = function(_, player, id: number)
 			table.insert(h.Prompts, `product:{player.UserId}:{id}`)
@@ -1503,8 +1508,9 @@ test("GetProductInfo: defaults to Product, caches per type, doesn't cache failur
 
 	h.InfoFailures = 2
 	expectEqual(h.RM.GetProductInfo(PASS, Enum.InfoType.GamePass), nil, "info during an outage")
-	h:ExpectLog("warn", `GetProductInfo({PASS}) failed (attempt 2/2)`)
+	h:ExpectLog("warn", `GetProductInfoAsync({PASS}) failed (attempt 2/2)`)
 	expect(h.RM.GetProductInfo(PASS, Enum.InfoType.GamePass), "info after the outage")
+	expect(not h:Logged("warn", "deprecated"), "called the deprecated GetProductInfo")
 end)
 
 test("shutdown: BindToClose waits for in-flight receipts", function(new)
@@ -1623,6 +1629,13 @@ local function runLiveSuite(player: Player)
 			local bad = fakeReceipt(player, "test_" .. HttpService:GenerateGUID(false))
 			bad.ProductId = -1
 			expectEqual(RazorMarket._processReceipt(bad), NotYet, "decision")
+		end)
+
+		check("GetProductInfo reads from the real GetProductInfoAsync", function()
+			local info = RazorMarket.GetProductInfo(TEST_INFO_ASSET, Enum.InfoType.Asset)
+			expect(type(info) == "table", `no info for asset {TEST_INFO_ASSET}`)
+			expect(type(info.Name) == "string" and info.Name ~= "", "info has no Name")
+			expect(RazorMarket.GetProductInfo(TEST_INFO_ASSET, Enum.InfoType.Asset) == info, "second call not cached")
 		end)
 	end)
 	if ok then

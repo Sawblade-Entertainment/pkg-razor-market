@@ -9,6 +9,7 @@ Centralized, fail-safe `MarketplaceService` handling for Roblox. RazorMarket is 
 - [API reference](#api-reference)
 - [Game passes](#game-passes)
 - [Subscriptions](#subscriptions)
+- [Showing prices](#showing-prices)
 - [Studio and testing](#studio-and-testing)
 - [Failure behavior](#failure-behavior)
 - [Limitations](#limitations)
@@ -54,6 +55,8 @@ RazorMarket.Start()
 ```
 
 Never set `MarketplaceService.ProcessReceipt` anywhere else. Roblox allows only one callback, and the last one assigned wins.
+
+Don't call `MarketplaceService:BindReceiptHandler(Enum.ReceiptType.DeveloperProduct, ...)` anywhere either. A bound handler takes precedence over `ProcessReceipt`: a catch-all handler (no `filter`) takes every developer product receipt away from RazorMarket, and a filtered one takes the products it lists. RazorMarket can't detect this and logs nothing; your `HandleProduct` handlers simply never run for those receipts. Robux transfer receipts (`RobuxTransferSender`, `RobuxTransferReceiver`) only go through `BindReceiptHandler` and don't affect RazorMarket.
 
 ## How it guarantees purchases
 
@@ -168,7 +171,9 @@ Prompts a game pass purchase, skipped if the player already owns it.
 Prompts a subscription purchase, skipped if the cached status says the player is already subscribed. Never yields: if the status isn't cached yet (it is fetched on join for subscriptions with a handler), it prompts straight away.
 
 ### `RazorMarket.GetProductInfo(id, infoType?): any?`
-`MarketplaceService:GetProductInfo` with retries and caching. `infoType` defaults to `Enum.InfoType.Product`. Returns `nil` on failure (not cached).
+`MarketplaceService:GetProductInfoAsync` with retries and caching. `infoType` defaults to `Enum.InfoType.Product`. Returns `nil` on failure (not cached).
+
+The cache keeps **one answer per id and type for the whole server**, so use it for names, descriptions and icons, not for prices shown to players. See [Showing prices](#showing-prices).
 
 ### `RazorMarket.Start()`
 Server only. Takes ownership of `ProcessReceipt`, wires game pass and subscription events and player tracking, and registers the `BindToClose` wait. Idempotent.
@@ -197,6 +202,26 @@ Subscriptions don't go through `ProcessReceipt`. RazorMarket queries `GetUserSub
 - `InvalidateSubscription` behaves like a status change: the subscription is re-queried and its handlers run again.
 - Handlers receive their own copy of the status.
 - Don't save subscription perks permanently. Always derive them from the current status.
+
+## Showing prices
+
+Prices differ per player. With regional (managed) pricing Roblox adjusts a pass or developer product's price to the player's economic location, and Roblox Plus subscribers get 10–20% off. The purchase prompt always charges the player's own price.
+
+`RazorMarket.GetProductInfo` runs on the server and caches one answer per id for the whole server, so its `PriceInRobux` is **not** the price a given player pays. Read prices for your shop UI on the **client**, with `MarketplaceService:GetProductInfoAsync` in a `LocalScript`, so each player sees what the prompt will charge them:
+
+```lua
+-- LocalScript
+local MarketplaceService = game:GetService("MarketplaceService")
+
+local ok, info = pcall(MarketplaceService.GetProductInfoAsync, MarketplaceService, PRODUCT_ID, Enum.InfoType.Product)
+if ok then
+	priceLabel.Text = `{info.PriceInRobux} R$`
+	-- info.UserBasePriceInRobux is the price before discounts; info.PriceDiscountDetails lists
+	-- them (Type "RobloxPlusSubscription" for the Plus discount).
+end
+```
+
+Use `Enum.InfoType.GamePass` for passes. `MarketplaceService:GetDeveloperProductsAsync()` returns every developer product of the experience at once. Never hard-code prices in UI: with managed pricing or a Plus discount they show the wrong amount (Roblox's dynamic price check tool finds them).
 
 ## Studio and testing
 
@@ -228,8 +253,11 @@ Set `TEST_PRODUCT` and `TEST_PASS` at the top of the harness to a developer prod
 | Claim older than `ClaimTimeout` | Taken over by this server |
 | Granted but ledger write fails | Only the recording is retried on this server |
 | Shutdown with receipts in flight | Warning logged; Roblox retries them later |
+| Another script bound a `DeveloperProduct` receipt handler | That handler gets the receipts it matches; RazorMarket never sees them and logs nothing |
 
 ## Limitations
 
 - Exactly-once across servers depends on your handler saving `PurchaseId` with the item. The library cannot do this for you.
 - Handlers that take longer than `ClaimTimeout` may let another server take over the claim, so keep grants fast.
+- RazorMarket receives developer product receipts through `ProcessReceipt`, which a `BindReceiptHandler(Enum.ReceiptType.DeveloperProduct, ...)` bound anywhere in the experience overrides. RazorMarket can't detect such a handler.
+- `GetProductInfo` caches server-wide, so its prices aren't per player. Show prices from the client (see [Showing prices](#showing-prices)).
