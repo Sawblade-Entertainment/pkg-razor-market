@@ -4,5 +4,5 @@ Dead simple market handling
 
 Download with chainlink (or wally):
 ```
-razormarket = "vibeonline/razormarket@0.1.0"
+razormarket = "vibeonline/razormarket@0.1.3"
 ```
